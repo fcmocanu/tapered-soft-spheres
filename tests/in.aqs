@@ -1,0 +1,41 @@
+# Athermal quasistatic strain steps: K from +-dilation, G from +-simple shear
+variable eps equal 1e-5
+units lj
+atom_style charge
+boundary p p p
+read_data test_IS_minf.dump.data
+change_box all triclinic
+pair_style lj/expsoft 2.02
+pair_coeff 1 1 1.0 1.0 2.02 1.25 0.2
+neighbor 0.3 bin
+neigh_modify every 1 delay 0 check yes
+min_style fire
+thermo_style custom step pe press pxx pyy pzz pxy pxz pyz fmax
+thermo_modify format float %.17g
+minimize 0 1e-11 200000 400000
+write_restart ref.restart
+variable L equal lx
+# ---- dilation
+label strains
+variable s index 1 -1 2 -2 3 -3 4 -4
+clear
+read_restart ref.restart
+pair_style lj/expsoft 2.02
+pair_coeff 1 1 1.0 1.0 2.02 1.25 0.2
+neighbor 0.3 bin
+min_style fire
+thermo_modify format float %.17g
+variable sg equal (${s}>0)-(${s}<0)
+variable kind equal abs(${s})
+if "${kind} == 1" then "change_box all x scale $(1+v_sg*v_eps) y scale $(1+v_sg*v_eps) z scale $(1+v_sg*v_eps) remap"
+if "${kind} == 2" then "change_box all xy delta $(v_sg*v_eps*ly) remap"
+if "${kind} == 3" then "change_box all xz delta $(v_sg*v_eps*lz) remap"
+if "${kind} == 4" then "change_box all yz delta $(v_sg*v_eps*lz) remap"
+minimize 0 1e-11 200000 400000
+variable pp equal press
+variable pxy equal pxy
+variable pxz equal pxz
+variable pyz equal pyz
+print "AQS ${s} $(v_pp:%.17g) $(v_pxy:%.17g) $(v_pxz:%.17g) $(v_pyz:%.17g)"
+next s
+jump SELF strains

@@ -1,0 +1,17 @@
+# frozen-position swap MC on a 2x2x2 replica of the N=500 test configuration (N=4000)
+# var mode: global | cb | cbdebug ; seed
+units lj
+atom_style charge
+atom_modify map array
+read_data /home/claude/pss/tests/run/frozen.data
+replicate 2 2 2
+pair_style lj/msoft 2.02
+pair_coeff 1 1 1.0 1.0 2.02 1.25 0.2
+neighbor 0.3 bin
+if "${mode} == global"  then "fix s all swap/poly 1 6000 ${seed} 0.3 10.0 types 1 1"
+if "${mode} == cb"      then "fix s all swap/poly/checker 1 1.5 ${seed} 0.3 10.0"
+if "${mode} == cbdebug" then "fix s all swap/poly/checker 1 1.5 ${seed} 0.3 10.0 debug_subdomains 2 2 2"
+if "${mode} == global" then "thermo_style custom step pe f_s[1] f_s[2]" else "thermo_style custom step pe f_s[1] f_s[2] f_s[3]"
+thermo_modify format float %.12g
+thermo 5
+run 1500

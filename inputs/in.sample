@@ -1,0 +1,48 @@
+# Produce decorrelated equilibrium snapshots with hybrid MD + swap MC.
+# Starts from a fresh initial configuration, melts, equilibrates, then writes
+# nsnap data files (with velocities) separated by tsep.
+# Variables: style data T seed tmelt teq tsep nsnap out
+
+variable        dt    index 0.01     # MD timestep (scale ~rho^(-1/3) T^(-1/2) at other densities)
+variable        Tmelt index 1.0
+units           lj
+atom_style      charge
+boundary        p p p
+read_data       ${data}
+pair_style      ${style} 2.02
+pair_coeff      1 1 1.0 1.0 2.02 1.25 0.2
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+
+minimize        0 1e-4 1000 10000
+reset_timestep  0
+timestep        0.002
+velocity        all create ${Tmelt} ${seed} dist gaussian mom yes
+fix             lim all nve/limit 0.02
+run             2000
+unfix           lim
+
+timestep        ${dt}
+variable        nswap equal round(1.5*count(all))
+fix             integ all nve
+fix             th all temp/csvr ${Tmelt} ${Tmelt} 1.0 $(v_seed+1)
+fix             sw all swap/poly 10 ${nswap} $(v_seed+2) ${Tmelt} 10.0 types 1 1
+thermo          1000
+run             $(round(v_tmelt/dt))
+unfix           th
+unfix           sw
+
+reset_timestep  0
+fix             th all temp/csvr ${T} ${T} 0.1 $(v_seed+3)   # Tdamp 0.1: removes the +0.5% T_kin offset from swaps
+fix             sw all swap/poly 10 ${nswap} $(v_seed+4) ${T} 10.0 types 1 1
+thermo_style    custom step temp pe press f_sw[1] f_sw[2]
+thermo_modify   format float %.10g
+thermo          1000
+run             $(round(v_teq/dt))
+
+variable        k loop ${nsnap}
+label           snaploop
+run             $(round(v_tsep/dt))
+write_data      ${out}_snap$(v_k:%03.0f).data nocoeff
+next            k
+jump            SELF snaploop

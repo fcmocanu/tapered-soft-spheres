@@ -1,0 +1,48 @@
+# Quench one equilibrium snapshot to its inherent structure (paper protocol): fresh Maxwell-Boltzmann
+# velocities at T from `seed`, short standard MD (no swaps) for nmd steps at T, then minimisation (CG by default).
+# The same seed gives the same velocities and thermostat noise, so minimisers stay paired.
+# Variables: style snap T seed out   [nmd (default 100), ftol (default 1e-10), maxiter (default 1000000),
+#            minstyle (default cg since 9 Nov 2026, fire before; fire, sd, quickmin, hftn; none = MD only, for an external
+#            minimiser such as tools/quench_lbfgs.py), mdout + wmd 1 (write the configuration
+#            after the MD segment, before minimising: the start of the next quench in requench.sh CHAIN mode)]
+
+variable        nmd  index 100
+variable        dt   index 0.01
+variable        ftol index 1e-10
+variable        maxiter index 1000000
+variable        minstyle index cg
+variable        mdout index none
+variable        wmd index 0       # 1: write the post-MD configuration to mdout (a path in an if-condition would be parsed)
+units           lj
+atom_style      charge
+boundary        p p p
+read_data       ${snap}
+pair_style      ${style} 2.02
+pair_coeff      1 1 1.0 1.0 2.02 1.25 0.2
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+
+timestep        ${dt}
+velocity        all create ${T} ${seed} dist gaussian mom yes
+fix             integ all nve
+fix             th all temp/csvr ${T} ${T} 1.0 ${seed}
+thermo          100
+run             ${nmd}
+if "${wmd} == 1" then "write_data ${mdout} nocoeff"
+unfix           th
+unfix           integ
+velocity        all set 0.0 0.0 0.0   # pressure below is then the configurational one for every
+                                      # minimiser (FIRE zeroes velocities itself; CG and SD do not)
+
+thermo_style    custom step pe press fnorm fmax
+thermo_modify   format float %.17g
+thermo          1000
+if "${minstyle} != none" then "min_style ${minstyle}" "minimize 0 ${ftol} ${maxiter} $(10*v_maxiter)"
+if "${minstyle} == none" then "run 0"
+variable        e equal pe
+variable        p equal press
+variable        fm equal fmax
+print           "ISRESULT pe ${e} press ${p} fmax ${fm}"
+reset_timestep  0
+write_dump      all custom ${out} id q x y z modify format float %.17g sort id
+write_data      ${out}.data nocoeff

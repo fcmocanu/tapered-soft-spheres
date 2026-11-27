@@ -1,0 +1,24 @@
+__pycache__/
+*.pyc
+*.npz
+runs/
+data/
+tests/run/
+*.lammpstrj
+*.dump
+log.*
+dynamics/_dyncore*.so
+dynamics/legacy/build/
+*.mod
+.pytest_cache/
+# analysis outputs written in the repo root
+/cal*
+/*.png
+/*_table.md
+/exponent*.md
+/rho1_*
+*.egg-info/
+results/
+figures/
+nohup.out
+*.bak

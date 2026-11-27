@@ -1,0 +1,8 @@
+units lj
+atom_style charge
+atom_modify map array
+read_data test_IS_minf.dump.data
+pair_style lj/expsoft 2.02
+pair_coeff 1 1 1.0 1.0 2.02 1.25 0.2
+neighbor 0.3 bin
+dynamical_matrix all regular 1e-6 file dynmat.dat

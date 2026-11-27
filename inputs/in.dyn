@@ -1,0 +1,83 @@
+# Relaxation dynamics at one state point (one independent sample).
+#   1. fresh start: overlap removal, melt at Tmelt with swap, equilibrate at T with swap for teq
+#      -> ${out}_eq.data (checkpoint; with -var resume 1 the run restarts from it)
+#   2. production, dumps on the log-spaced grid of `python -m dynamics times` (file ${times}):
+#        mode md   : plain MD, NVE + weak CSVR thermostat (Tdamp default 10), no swaps
+#        mode swap : MD with swap MC (1.5 N attempts every 10 steps), CSVR Tdamp default 0.1
+#   Particle ids are kept under swaps (diameters move), so F_s is the swap-dynamics F_s.
+# Variables: style data T seed teq mode times nrun out td   [dt tmelt Tmelt resume start step0 dumpfile final]
+#   td = production thermostat damping (make_dyn.sh: 10 for md, 0.1 for swap)
+#   One production piece (make_dyn.sh SEG_TAU, for runs longer than a job's wall time): resume 1 from the checkpoint
+#   ${start}, steps ${step0}+1 ... ${step0}+${nrun}, the remaining dump steps in ${times}, frames to ${dumpfile},
+#   checkpoint to ${final}. The defaults are the single-piece run.
+
+variable        dt      index 0.01
+variable        tmelt   index 50
+variable        Tmelt   index 1.0
+variable        resume  index 0
+variable        start   index ${out}_eq.data
+variable        step0   index 0
+variable        dumpfile index ${out}.dump
+variable        final   index ${out}_final.data
+units           lj
+atom_style      charge
+boundary        p p p
+if "${resume} == 0" then "read_data ${data}" else "read_data ${start}"
+pair_style      ${style} 2.02
+pair_coeff      1 1 1.0 1.0 2.02 1.25 0.2
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+variable        nswap equal round(1.5*count(all))
+thermo_style    custom step temp pe press
+thermo_modify   format float %.10g
+thermo          1000
+
+if "${resume} == 1" then "jump SELF production"
+
+# ---------------- fresh start
+minimize        0 1e-4 1000 10000
+reset_timestep  0
+timestep        0.002
+velocity        all create ${Tmelt} ${seed} dist gaussian mom yes
+fix             lim all nve/limit 0.02
+run             2000
+unfix           lim
+
+timestep        ${dt}
+fix             integ all nve
+fix             th all temp/csvr ${Tmelt} ${Tmelt} 1.0 $(v_seed+1)
+fix             sw all swap/poly 10 ${nswap} $(v_seed+2) ${Tmelt} 10.0 types 1 1
+run             $(round(v_tmelt/dt))
+unfix           th
+unfix           sw
+
+fix             th all temp/csvr ${T} ${T} 0.1 $(v_seed+3)
+fix             sw all swap/poly 10 ${nswap} $(v_seed+4) ${T} 10.0 types 1 1
+thermo_style    custom step temp pe press f_sw[1] f_sw[2]
+run             $(round(v_teq/dt))
+thermo_style    custom step temp pe press
+unfix           th
+unfix           sw
+unfix           integ
+write_data      ${out}_eq.data.tmp nocoeff
+shell           mv ${out}_eq.data.tmp ${out}_eq.data
+
+# ---------------- production on the log-spaced grid
+label           production
+reset_timestep  ${step0}
+timestep        ${dt}
+fix             integ all nve
+fix             th all temp/csvr ${T} ${T} ${td} $(v_seed+5)
+if "${mode} == swap" then "fix sw all swap/poly 10 ${nswap} $(v_seed+6) ${T} 10.0 types 1 1" &
+  "thermo_style custom step temp pe press f_sw[1] f_sw[2]" &
+else "thermo_style custom step temp pe press"
+thermo_modify   format float %.10g
+thermo          $(ternary(v_nrun>2000000,round(v_nrun/2000),1000))
+variable        s1 file ${times}
+variable        s equal next(s1)
+if "${step0} == 0" then "variable first string yes" else "variable first string no"
+dump            dyn all custom 1 ${dumpfile} id type q xu yu zu
+dump_modify     dyn sort id every v_s first ${first} format float %.15g
+run             ${nrun}
+undump          dyn
+write_data      ${final} nocoeff

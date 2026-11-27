@@ -1,0 +1,32 @@
+# Continue an unconverged quench from its stopped configuration with the same minimiser and LAMMPS defaults
+# (scripts/continue_quench.sh; the 11 Oct stall test's input, Felix 13 Oct: more iterations, default settings).
+# Variables: style data dump ms maxiter out   [ftol (default 1e-10)]
+#   data  a data file of the same particles (ids, diameters as charges, box); positions and box come from dump
+#   ms    fire, cg, sd, ... (LAMMPS); none only writes out.data, for an external minimiser (tools/quench_lbfgs.py)
+# A continuation restarts the minimiser's internal state (FIRE's time step and mixing, CG's direction).
+
+variable        ftol index 1e-10
+units           lj
+atom_style      charge
+boundary        p p p
+read_data       ${data}
+pair_style      ${style} 2.02
+pair_coeff      1 1 1.0 1.0 2.02 1.25 0.2
+read_dump       ${dump} 0 x y z box yes
+velocity        all set 0.0 0.0 0.0
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+timestep        0.01
+
+thermo_style    custom step pe press fnorm fmax
+thermo_modify   format float %.17g
+thermo          10000
+if "${ms} != none" then "min_style ${ms}" "minimize 0 ${ftol} ${maxiter} $(10*v_maxiter)"
+if "${ms} == none" then "run 0"
+variable        e equal pe
+variable        p equal press
+variable        fm equal fmax
+print           "ISRESULT pe ${e} press ${p} fmax ${fm} iterations $(step)"
+reset_timestep  0
+write_dump      all custom ${out} id q x y z modify format float %.17g sort id
+write_data      ${out}.data nocoeff

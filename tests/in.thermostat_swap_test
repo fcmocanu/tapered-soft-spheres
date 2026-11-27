@@ -1,0 +1,18 @@
+# kinetic-temperature test: vars dt nevery ncyc (ncyc=0 -> no swap) seed
+units lj
+atom_style charge
+read_data /home/claude/runs/equil/eq_m2_T0.1.final.data
+pair_style lj/msoft 2.02
+pair_coeff 1 1 1.0 1.0 2.02 1.25 0.2
+neighbor 0.3 bin
+neigh_modify every 1 delay 0 check yes
+velocity all create 0.1 ${seed} dist gaussian mom yes
+timestep ${dt}
+fix integ all nve
+fix th all temp/csvr 0.1 0.1 1.0 ${seed}
+if "${ncyc} > 0" then "fix sw all swap/poly ${nevery} ${ncyc} $(v_seed+1) 0.1 10.0 types 1 1"
+run $(round(50/dt))
+thermo_style custom step temp pe
+thermo_modify format float %.10g
+thermo $(round(0.1/dt))
+run $(round(1000/dt))

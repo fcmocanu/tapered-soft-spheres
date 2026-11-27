@@ -1,0 +1,75 @@
+# Checkpointed version of in.sample.
+# Fresh start: melt, equilibrate, write ${out}_eq.data, then snapshots.
+# Resume:      -var resume 1 -var restart <data file with velocities> -var kstart <k>
+#              skips melting/equilibration and writes snapshots kstart..nsnap.
+# Every data file is written to a .tmp name and renamed when complete, so a
+# killed run never leaves a truncated snapshot behind.
+# Variables: style data T seed tmelt teq tsep nsnap out  [dt Tmelt restart kstart]
+
+variable        dt      index 0.01
+variable        Tmelt   index 1.0
+variable        restart index none
+variable        resume  index 0      # 1 = start from ${restart}
+variable        kstart  index 1
+units           lj
+atom_style      charge
+boundary        p p p
+if "${resume} == 0" then "read_data ${data}" else "read_data ${restart}"
+pair_style      ${style} 2.02
+pair_coeff      1 1 1.0 1.0 2.02 1.25 0.2
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+variable        nswap equal round(1.5*count(all))
+variable        s0 equal ${seed}+97*${kstart}
+
+if "${resume} == 1" then "jump SELF sampling"
+
+# ---------------- fresh start: overlap removal, melt, equilibrate
+minimize        0 1e-4 1000 10000
+reset_timestep  0
+timestep        0.002
+velocity        all create ${Tmelt} ${seed} dist gaussian mom yes
+fix             lim all nve/limit 0.02
+run             2000
+unfix           lim
+
+timestep        ${dt}
+fix             integ all nve
+fix             th all temp/csvr ${Tmelt} ${Tmelt} 1.0 $(v_seed+1)
+fix             sw all swap/poly 10 ${nswap} $(v_seed+2) ${Tmelt} 10.0 types 1 1
+thermo          1000
+run             $(round(v_tmelt/dt))
+unfix           th
+unfix           sw
+unfix           integ
+
+reset_timestep  0
+fix             integ all nve
+fix             th all temp/csvr ${T} ${T} 0.1 $(v_seed+3)
+fix             sw all swap/poly 10 ${nswap} $(v_seed+4) ${T} 10.0 types 1 1
+thermo_style    custom step temp pe press f_sw[1] f_sw[2]
+thermo_modify   format float %.10g
+run             $(round(v_teq/dt))
+write_data      ${out}_eq.data.tmp nocoeff
+shell           mv ${out}_eq.data.tmp ${out}_eq.data
+unfix           th
+unfix           sw
+unfix           integ
+
+# ---------------- snapshot loop (also the entry point on resume)
+label           sampling
+timestep        ${dt}
+fix             integ all nve
+fix             th all temp/csvr ${T} ${T} 0.1 $(v_s0+5)
+fix             sw all swap/poly 10 ${nswap} $(v_s0+6) ${T} 10.0 types 1 1
+thermo_style    custom step temp pe press f_sw[1] f_sw[2]
+thermo_modify   format float %.10g
+thermo          1000
+variable        k loop ${kstart} ${nsnap}
+label           snaploop
+run             $(round(v_tsep/dt))
+variable        fn string ${out}_snap$(v_k:%03.0f).data
+write_data      ${fn}.tmp nocoeff
+shell           mv ${fn}.tmp ${fn}
+next            k
+jump            SELF snaploop

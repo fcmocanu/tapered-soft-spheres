@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pss"
+version = "0.1.0"
+description = "Tapered polydisperse soft spheres: LAMMPS inputs, drivers and analysis (JCP revision)"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "sympy", "matplotlib", "seaborn"]
+
+[tool.setuptools]
+packages = ["analysis", "tools", "dynamics"]

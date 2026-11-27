@@ -1,0 +1,63 @@
+# Swap-MC equilibration of the polydisperse tapered-IPL glass former.
+# Required variables (-var):
+#   style   lj/polysoft | lj/msoft | lj/expsoft
+#   data    initial LAMMPS data file (atom_style charge, diameter in q)
+#   T       target (parent) temperature
+#   seed    random seed (velocities, thermostat, swap)
+#   tmelt   melting time at Tmelt (tau)        [e.g. 50]
+#   teq     run time at T (tau)                [e.g. 2000]
+#   tdump   dump interval (tau)
+#   out     output prefix
+# Optional: swap (1/0, default 1), Tmelt (default 1.0)
+
+units           lj
+atom_style      charge
+boundary        p p p
+read_data       ${data}
+
+variable        swap  index 1
+variable        Tmelt index 1.0
+variable        dt    index 0.01
+pair_style      ${style} 2.02
+pair_coeff      1 1 1.0 1.0 2.02 1.25 0.2
+neighbor        0.3 bin
+neigh_modify    every 1 delay 0 check yes
+
+# --- remove overlaps from the Poisson-disk start
+minimize        0 1e-4 1000 10000
+reset_timestep  0
+timestep        0.002
+velocity        all create ${Tmelt} ${seed} dist gaussian mom yes
+fix             lim all nve/limit 0.02
+run             2000
+unfix           lim
+
+# --- thermostatted dynamics (paper: CSVR, damping 100 dt), dt = 0.01
+timestep        ${dt}
+variable        nswap equal round(1.5*count(all))
+fix             integ all nve
+fix             th all temp/csvr ${Tmelt} ${Tmelt} 1.0 ${seed}
+if "${swap} == 1" then "fix sw all swap/poly 10 ${nswap} $(v_seed+1) ${Tmelt} 10.0 types 1 1"
+
+thermo_style    custom step temp pe press
+thermo_modify   format float %.10g
+thermo          1000
+run             $(round(v_tmelt/dt))
+
+# --- target temperature
+unfix           th
+if "${swap} == 1" then "unfix sw"
+reset_timestep  0
+fix             th all temp/csvr ${T} ${T} 1.0 $(v_seed+2)
+if "${swap} == 1" then &
+  "fix sw all swap/poly 10 ${nswap} $(v_seed+3) ${T} 10.0 types 1 1" &
+  "thermo_style custom step temp pe press f_sw[1] f_sw[2]" &
+else &
+  "thermo_style custom step temp pe press"
+thermo_modify   format float %.10g
+thermo          100
+variable        nd equal round(${tdump}/dt)
+dump            traj all custom ${nd} ${out}.lammpstrj id q xu yu zu
+dump_modify     traj format float %.17g sort id
+run             $(round(v_teq/dt))
+write_data      ${out}.final.data

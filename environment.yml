@@ -1,0 +1,15 @@
+# Analysis environment:  conda env create -f environment.yml && conda activate pss
+# Then build the dynamics kernels:  SETUPTOOLS_USE_DISTUTILS=stdlib make -C dynamics
+name: pss
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - scipy
+  - sympy          # tools/potential.py (symbolic pair derivatives)
+  - matplotlib
+  - seaborn        # rocket colormap (Fig. 10)
+  - h5py
+  - pytest
+  - libblas=*=*openblas
